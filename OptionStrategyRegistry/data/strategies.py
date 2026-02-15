@@ -4,7 +4,7 @@ import logging
 import numpy as np
 import pandas as pd
 from scipy.stats import norm
-from typing import Optional, Tuple
+from typing import Optional, Tuple, Self
 from abc import ABC, abstractmethod
 from ..utilities import get_config_folder, Registry
 from .definitions import OptionPayoff
@@ -166,5 +166,35 @@ class OptionStrategy:
 
 ### Option Strategy Registry
 class OptionStrategyRegistry(Registry):
+    _strategy_instance = None
+    
+    def __new__(cls) -> Self:
+        if cls._strategy_instance is None:
+            cls._strategy_instance = super().__new__(cls, 'strategies', 'OptionStrategy')
+            cls._strategy_instance._strategies = {} 
+            cls._strategy_instance._default_strategies()
+        return cls._strategy_instance
+            
+    def _default_strategies(self):    
+        config_folder = get_config_folder()
+        strategies_file = os.path.join(config_folder, "strategies.yaml")
+        if os.path.exists(strategies_file):
+            with open(strategies_file, "r") as file:
+                default_strategies = yaml.safe_load(file)
+                for name, content in default_strategies.items():
+                    if isinstance(content, dict):
+                        self._strategy_instance._strategies[name] = OptionStrategy.createFromDict(name, content)
+                    elif isinstance(content, list):
+                        self._strategy_instance._strategies[name] = OptionStrategy.createFromList(
+                            name, content[0], content[1], content[2]
+                        )
+        
+    def register(self, key: any, value: any) -> None:
+        value_ = value.copy()
+        if isinstance(value_, dict):
+            self._strategies[key] = OptionStrategy.createFromDict(key, value)
+        elif isinstance(value, list) and len(value) == 3:
+            self._strategies[key] = OptionStrategy.createFromList(key, value[0], value[1], value[2])
 
-### TODO
+    def list_registry_keys(self) -> list:
+        return list(self._strategies.keys())

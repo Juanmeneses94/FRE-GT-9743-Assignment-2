@@ -268,7 +268,7 @@ class InterestRateStream(ProductPortfolio):
         notional: float,
         currency: Currency,
         accrual_basis: AccrualBasis,
-        buseinss_day_convention: BusinessDayConvention,
+        business_day_convention: BusinessDayConvention,
         holiday_convention: HolidayConvention,
         float_index: Optional[str] = None,
         fixed_rate: Optional[float] = None,
@@ -290,13 +290,70 @@ class InterestRateStream(ProductPortfolio):
 
         if float_index is None and fixed_rate is None:
             raise Exception("Cannot have both floating index and fixed rate invalid.")
-
+        
         ### TODO
         # use utilities functions to make schedule
+        self.first_date_ = self.effective_date_ = effective_date
+        self.end_date_ = termination_date
+        self.accrual_period_ = accrual_period 
+        self.notional_ = notional
+        self.currency_ = currency
+        self.business_day_convention_ = business_day_convention
+        self.holiday_convention_ = holiday_convention
+        self.accrual_basis_ = accrual_basis
+        self.end_of_month_ = end_of_month
+        self.fixing_in_arrear_ = fixing_in_arrear
+        self.payment_offset_ = payment_offset
+        self.payment_business_day_convention_ = payment_business_day_convention
+        self.payment_holiday_convention_ = payment_holiday_convention
+        self.rule_ = rule
 
+        self.schedule_ = make_schedule(
+            start_date = self.effective_date_,
+            end_date = self.end_date_,
+            accrual_period=self.accrual_period_,
+            holiday_convention = self.holiday_convention_,
+            business_day_convention=business_day_convention,
+            accrual_basis=self.accrual_basis_,
+            rule = self.rule_,
+            end_of_month=self.end_of_month_,
+            fix_in_arrear = self.fixing_in_arrear_,
+            fixing_offset= Period("0D"),
+            payment_offset= self.payment_offset_,
+            payment_business_day_convention = self.payment_business_day_convention_,
+            payment_holiday_convention = self.payment_holiday_convention_,
+        )
+        
         products, weights = [], []
 
         ### TODO
+        for i in range(len(self.schedule_)):
+            payment_date = self.schedule_['PaymentDate'].iloc[i]
+            start_date = self.schedule_['StartDate'].iloc[i]
+            end_date = self.schedule_['EndDate'].iloc[i]
+            if is_on_index:
+                product = ProductOvernightIndexCashflow(
+                    effective_date = start_date,
+                    term_or_termination_date= TermOrTerminationDate(end_date),
+                    on_index= float_index,
+                    compounding_method=ois_compounding,
+                    spread=ois_spread,
+                    notional=notional,
+                    payment_date=payment_date,
+                )
+            else:
+                product = ProductFixedAccrued(
+                    effective_date=start_date,
+                    termination_date=end_date,
+                    currency=currency,
+                    notional=notional,
+                    accrual_basis=accrual_basis,
+                    payment_date=payment_date,
+                    business_day_convention=business_day_convention,
+                    holiday_convention=holiday_convention,
+                )
+            products.append(product)
+            weights.append(1.0)
 
         super().__init__(products, weights)
 
@@ -374,9 +431,51 @@ class ProductRFRSwap(Product):
 
         # floating leg
         ### TODO
+        self.floating_leg_ = InterestRateStream(
+            effective_date=self.effective_date_,
+            termination_date=self.last_date_,
+            accrual_period=self.floating_leg_accrual_period_,
+            notional=self.notional_*fixed_leg_sign*-1.0,
+            currency=self.currency_,
+            accrual_basis=self.accrual_basis_,
+            business_day_convention=self.pay_business_day_convention_,
+            holiday_convention=self.pay_holiday_convention_,
+            float_index=self.on_index_str_,
+            fixed_rate=None, 
+            is_on_index=True,
+            ois_compounding=self.compounding_method_,
+            ois_spread=self.spread_,
+            fixing_in_arrear=True,
+            payment_offset=self.pay_offset_,
+            payment_business_day_convention=self.pay_business_day_convention_,
+            payment_holiday_convention=self.pay_holiday_convention_,
+            rule="BACKWARD",
+            end_of_month=False,
+        )
 
         # fixed leg
         ### TODO
+        self.fixed_leg_ = InterestRateStream(
+            effective_date=self.effective_date_,
+            termination_date=self.last_date_,
+            accrual_period=self.accrual_period_,
+            notional=self.notional_*fixed_leg_sign,  
+            currency=self.currency_,
+            accrual_basis=self.accrual_basis_,
+            business_day_convention=self.pay_business_day_convention_,
+            holiday_convention=self.pay_holiday_convention_,
+            float_index=None,  
+            fixed_rate=self.fixed_rate_,
+            is_on_index=False,
+            ois_compounding=None,
+            ois_spread=0.0,
+            fixing_in_arrear=False,
+            payment_offset=self.pay_offset_,
+            payment_business_day_convention=self.pay_business_day_convention_,
+            payment_holiday_convention=self.pay_holiday_convention_,
+            rule="BACKWARD",
+            end_of_month=False,
+        )
 
     def floating_leg_cash_flow(self, i: int) -> Product:
         assert 0 <= i < self.floating_leg_.num_cashflows()
